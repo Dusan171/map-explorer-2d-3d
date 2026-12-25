@@ -133,15 +133,16 @@ void Renderer::DrawHUDNumber(unsigned int fontTex, int num, float x, float y, fl
 }
 
 // --- GEOMETRIJA ---
+// Temena svih trouglova idu suprotno od kazaljke na satu gledano spolja (zbog face culling-a)
 void Renderer::CreateCube(unsigned int& vao, unsigned int& vbo) {
     float vertices[] = {
         // Pozicija           // Tex      // Normale
         -0.5f, -0.5f, -0.5f,  0.0f, 0.0f,  0.0f,  0.0f, -1.0f,
+         0.5f,  0.5f, -0.5f,  1.0f, 1.0f,  0.0f,  0.0f, -1.0f,
          0.5f, -0.5f, -0.5f,  1.0f, 0.0f,  0.0f,  0.0f, -1.0f,
          0.5f,  0.5f, -0.5f,  1.0f, 1.0f,  0.0f,  0.0f, -1.0f,
-         0.5f,  0.5f, -0.5f,  1.0f, 1.0f,  0.0f,  0.0f, -1.0f,
-        -0.5f,  0.5f, -0.5f,  0.0f, 1.0f,  0.0f,  0.0f, -1.0f,
         -0.5f, -0.5f, -0.5f,  0.0f, 0.0f,  0.0f,  0.0f, -1.0f,
+        -0.5f,  0.5f, -0.5f,  0.0f, 1.0f,  0.0f,  0.0f, -1.0f,
 
         -0.5f, -0.5f,  0.5f,  0.0f, 0.0f,  0.0f,  0.0f,  1.0f,
          0.5f, -0.5f,  0.5f,  1.0f, 0.0f,  0.0f,  0.0f,  1.0f,
@@ -158,11 +159,11 @@ void Renderer::CreateCube(unsigned int& vao, unsigned int& vbo) {
         -0.5f,  0.5f,  0.5f,  1.0f, 0.0f, -1.0f,  0.0f,  0.0f,
 
          0.5f,  0.5f,  0.5f,  1.0f, 0.0f,  1.0f,  0.0f,  0.0f,
+         0.5f, -0.5f, -0.5f,  0.0f, 1.0f,  1.0f,  0.0f,  0.0f,
          0.5f,  0.5f, -0.5f,  1.0f, 1.0f,  1.0f,  0.0f,  0.0f,
          0.5f, -0.5f, -0.5f,  0.0f, 1.0f,  1.0f,  0.0f,  0.0f,
-         0.5f, -0.5f, -0.5f,  0.0f, 1.0f,  1.0f,  0.0f,  0.0f,
-         0.5f, -0.5f,  0.5f,  0.0f, 0.0f,  1.0f,  0.0f,  0.0f,
          0.5f,  0.5f,  0.5f,  1.0f, 0.0f,  1.0f,  0.0f,  0.0f,
+         0.5f, -0.5f,  0.5f,  0.0f, 0.0f,  1.0f,  0.0f,  0.0f,
 
         -0.5f, -0.5f, -0.5f,  0.0f, 1.0f,  0.0f, -1.0f,  0.0f,
          0.5f, -0.5f, -0.5f,  1.0f, 1.0f,  0.0f, -1.0f,  0.0f,
@@ -172,11 +173,11 @@ void Renderer::CreateCube(unsigned int& vao, unsigned int& vbo) {
         -0.5f, -0.5f, -0.5f,  0.0f, 1.0f,  0.0f, -1.0f,  0.0f,
 
         -0.5f,  0.5f, -0.5f,  0.0f, 1.0f,  0.0f,  1.0f,  0.0f,
+         0.5f,  0.5f,  0.5f,  1.0f, 0.0f,  0.0f,  1.0f,  0.0f,
          0.5f,  0.5f, -0.5f,  1.0f, 1.0f,  0.0f,  1.0f,  0.0f,
          0.5f,  0.5f,  0.5f,  1.0f, 0.0f,  0.0f,  1.0f,  0.0f,
-         0.5f,  0.5f,  0.5f,  1.0f, 0.0f,  0.0f,  1.0f,  0.0f,
-        -0.5f,  0.5f,  0.5f,  0.0f, 0.0f,  0.0f,  1.0f,  0.0f,
-        -0.5f,  0.5f, -0.5f,  0.0f, 1.0f,  0.0f,  1.0f,  0.0f
+        -0.5f,  0.5f, -0.5f,  0.0f, 1.0f,  0.0f,  1.0f,  0.0f,
+        -0.5f,  0.5f,  0.5f,  0.0f, 0.0f,  0.0f,  1.0f,  0.0f
     };
     glGenVertexArrays(1, &vao); glGenBuffers(1, &vbo);
     glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER, vbo);
@@ -195,8 +196,8 @@ void Renderer::CreateCylinder(unsigned int& vao, unsigned int& vbo, int& vCount)
         float nt = (float)(2.0 * M_PI * (i + 1) / segments);
         float x1 = cos(t), z1 = sin(t), x2 = cos(nt), z2 = sin(nt);
         // Wall
-        verts.insert(verts.end(), { x1, -0.5f, z1, 0,0, x1, 0, z1, x2, -0.5f, z2, 1,0, x2, 0, z2, x2, 0.5f, z2, 1,1, x2, 0, z2 });
-        verts.insert(verts.end(), { x1, -0.5f, z1, 0,0, x1, 0, z1, x2, 0.5f, z2, 1,1, x2, 0, z2, x1, 0.5f, z1, 0,1, x1, 0, z1 });
+        verts.insert(verts.end(), { x1, -0.5f, z1, 0,0, x1, 0, z1, x2, 0.5f, z2, 1,1, x2, 0, z2, x2, -0.5f, z2, 1,0, x2, 0, z2 });
+        verts.insert(verts.end(), { x1, -0.5f, z1, 0,0, x1, 0, z1, x1, 0.5f, z1, 0,1, x1, 0, z1, x2, 0.5f, z2, 1,1, x2, 0, z2 });
     }
     vCount = (int)verts.size() / 8;
     glGenVertexArrays(1, &vao); glGenBuffers(1, &vbo);
@@ -219,7 +220,7 @@ void Renderer::CreateSphere(unsigned int& vao, unsigned int& vbo, int& vCount) {
                 float x = sin(p) * cos(t), y = cos(p), z = sin(p) * sin(t);
                 verts.insert(verts.end(), { x,y,z, (float)(t / (2 * M_PI)), (float)(p / M_PI), x,y,z });
                 };
-            addV(p1, t1); addV(p2, t1); addV(p2, t2); addV(p1, t1); addV(p2, t2); addV(p1, t2);
+            addV(p1, t1); addV(p2, t2); addV(p2, t1); addV(p1, t1); addV(p1, t2); addV(p2, t2);
         }
     }
     vCount = (int)verts.size() / 8;
