@@ -1,39 +1,36 @@
-﻿#pragma once
-#include <GL/glew.h>
+#pragma once
 #include <glm/glm.hpp>
-#include <glm/gtc/matrix_transform.hpp>
 #include <vector>
-#include <string>
+
+#include "Camera.h"
+#include "Mesh.h"
+#include "Shader.h"
+
+const int MAX_PIN_LIGHTS = 20; // Mora biti isto kao velicina niza pinLights u Basic3D.frag
 
 class Renderer {
 public:
     Renderer(int screenWidth, int screenHeight);
-    ~Renderer();
 
-    // 3D Metode
-    void Draw3DObject(unsigned int vao, int vertexCount, unsigned int textureID, glm::mat4 model, glm::vec4 color, bool useTex);
+    // 3D scena: kamera i svetla se postavljaju jednom po frejmu, pre crtanja objekata
+    void SetCamera(const Camera& camera, float aspect);
+    void SetLight(const glm::vec3& position, const glm::vec3& color);
+    void SetPinLights(const std::vector<glm::vec3>& positions);
+    void Draw3DObject(const Mesh& mesh, unsigned int textureID, const glm::mat4& model, const glm::vec4& color, bool useTex);
 
     // 2D Metode (HUD)
-    void DrawHUDTexture(unsigned int textureID, float x, float y, float w, float h, glm::vec4 color = glm::vec4(1.0f));
+    void DrawHUDTexture(unsigned int textureID, float x, float y, float w, float h, const glm::vec4& color = glm::vec4(1.0f));
     void DrawHUDNumber(unsigned int fontTex, int num, float x, float y, float size);
 
-    // Setteri za matrice i šejder
-    void SetProjection3D(glm::mat4 proj) { projection3D = proj; }
-    void SetView3D(glm::mat4 view) { view3D = view; }
-    unsigned int getShader3D() { return shader3D; }
-
-
-    glm::mat4 GetView3D() { return view3D; }
-
-    // Statičke metode za generisanje geometrije 
-    static void CreateCube(unsigned int& vao, unsigned int& vbo);
-    static void CreateCylinder(unsigned int& vao, unsigned int& vbo, int& vCount);
-    static void CreateSphere(unsigned int& vao, unsigned int& vbo, int& vCount);
+    const Shader& GetShader3D() const { return shader3D; }
 
 private:
-    unsigned int shader3D, shaderHUD;
-    unsigned int quadVAO, quadVBO; 
-    glm::mat4 projection3D, view3D, projectionHUD;
+    // Clanovi sami oslobadjaju svoje OpenGL resurse, pa destruktor nije potreban
+    Shader shader3D;
+    Shader shaderHUD;
+    Mesh quad; // Za HUD teksture
+    Mesh text; // Za HUD brojeve, sadrzaj se menja
+    glm::mat4 projectionHUD;
 
-    void initHUDData();
+    void prepareHUD(unsigned int textureID, const glm::mat4& model, const glm::vec4& color);
 };

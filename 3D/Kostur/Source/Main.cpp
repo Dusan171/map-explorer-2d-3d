@@ -2,10 +2,11 @@
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
-#include <algorithm>
 #include <cmath>
-#include <iostream>
+#include <memory>
 #include <vector>
+#include "../Header/Camera.h"
+#include "../Header/Mesh.h"
 #include "../Header/Renderer.h"
 #include "../Header/Util.h"
 
@@ -17,23 +18,18 @@ const float MAP_HALF_DEPTH = MAP_DEPTH / 2.0f;
 const float PLAYER_MARGIN = 50.0f; // Najmanji razmak igraca od ivice mape
 
 const float DISTANCE_SCALE = 0.01f; // Zajednicka razmera za hodanje i merenje
-const int MAX_PIN_LIGHTS = 20;      // Mora biti isto kao velicina niza pinLights u Basic3D.frag
 
-const float CAMERA_NEAR = 10.0f; // Premala vrednost kvari preciznost dubine
-const float CAMERA_FAR = 30000.0f;
 const float CAMERA_HEIGHT_WALK = 800.0f;
 const float CAMERA_HEIGHT_MEASURE = 1800.0f;
 const float CAMERA_FOLLOW_DISTANCE = 900.0f; // Koliko je kamera iza igraca
-const float CAMERA_LOOK_AHEAD = 1.2f;        // Koliko napred kamera gleda po jedinici visine
-const glm::vec3 CAMERA_DIRECTION(0.0f, -1.0f, -CAMERA_LOOK_AHEAD);
 
-Renderer* renderer = nullptr;
+std::unique_ptr<Renderer> renderer;
 bool isMeasuringMode = false;
 bool depthTest = true;
 bool faceCulling = true;
 
 // Kamera i Igrač
-glm::vec3 cameraPos = glm::vec3(0.0f, CAMERA_HEIGHT_WALK, CAMERA_FOLLOW_DISTANCE);
+Camera camera(glm::vec3(0.0f, CAMERA_HEIGHT_WALK, CAMERA_FOLLOW_DISTANCE));
 glm::vec3 cameraPosMeasuring = glm::vec3(0.0f, CAMERA_HEIGHT_MEASURE, CAMERA_HEIGHT_MEASURE * CAMERA_LOOK_AHEAD); // Gleda u centar mape
 glm::vec3 playerPos = glm::vec3(0.0f, 0.0f, 0.0f);
 float playerRotation = 0.0f;
@@ -42,18 +38,18 @@ float totalDistance = 0.0f;
 struct Pin { glm::vec3 pos; };
 std::vector<Pin> pins;
 
-unsigned int texMap, texFont, texIconWalk, texIconMeasure, texInfo;
+unsigned int texMap, texFont, texIconWalk, texIconMeasure;
 
 // Menja rezim i pamti polozaj kamere za merenje
 void toggleMode() {
     if (!isMeasuringMode) {
         isMeasuringMode = true;
-        cameraPos = cameraPosMeasuring;
+        camera.SetPosition(cameraPosMeasuring);
     }
     else {
-        cameraPosMeasuring = cameraPos;
+        cameraPosMeasuring = camera.GetPosition();
         isMeasuringMode = false;
-        cameraPos = playerPos + glm::vec3(0.0f, CAMERA_HEIGHT_WALK, CAMERA_FOLLOW_DISTANCE);
+        camera.SetPosition(playerPos + glm::vec3(0.0f, CAMERA_HEIGHT_WALK, CAMERA_FOLLOW_DISTANCE));
     }
 }
 
@@ -62,10 +58,10 @@ void processInput(GLFWwindow* window, float dt) {
 
     // KRETANJE KAMERE STRELICAMA 
     float camSpeed = 1200.0f * dt;
-    if (glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS)    cameraPos.z -= camSpeed;
-    if (glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS)  cameraPos.z += camSpeed;
-    if (glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS)  cameraPos.x -= camSpeed;
-    if (glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) cameraPos.x += camSpeed;
+    if (glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS)    camera.Move(0.0f, -camSpeed);
+    if (glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS)  camera.Move(0.0f, camSpeed);
+    if (glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS)  camera.Move(-camSpeed, 0.0f);
+    if (glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS) camera.Move(camSpeed, 0.0f);
 
     // KRETANJE IGRAČA WASD 
     if (!isMeasuringMode) {
@@ -86,8 +82,7 @@ void processInput(GLFWwindow* window, float dt) {
             float actualLength = glm::length(actualMove);
 
             if (actualLength > 0.001f) {
-                cameraPos.x += actualMove.x;
-                cameraPos.z += actualMove.z;
+                camera.Move(actualMove.x, actualMove.z);
                 playerRotation = glm::degrees(atan2(actualMove.x, actualMove.z));
                 totalDistance += actualLength * DISTANCE_SCALE;
             }
@@ -95,11 +90,8 @@ void processInput(GLFWwindow* window, float dt) {
     }
 
     // OGRANIČENJE IVICAMA MAPE (Clamp)
-    cameraPos.y = isMeasuringMode ? CAMERA_HEIGHT_MEASURE : CAMERA_HEIGHT_WALK;
-    cameraPos.x = glm::clamp(cameraPos.x, -MAP_HALF_WIDTH, MAP_HALF_WIDTH);
-    // Kamera gleda ukoso napred, pa sme iza donje ivice mape da bi se ta ivica videla
-    float lookAhead = cameraPos.y * CAMERA_LOOK_AHEAD;
-    cameraPos.z = glm::clamp(cameraPos.z, -MAP_HALF_DEPTH, MAP_HALF_DEPTH + lookAhead);
+    camera.SetHeight(isMeasuringMode ? CAMERA_HEIGHT_MEASURE : CAMERA_HEIGHT_WALK);
+    camera.ClampToMap(MAP_HALF_WIDTH, MAP_HALF_DEPTH);
 
     // PROMENA REŽIMA (Taster R) 
     static bool keys[5] = { false };
@@ -124,17 +116,7 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
 
         // DODAVANJE PINA 
         if (isMeasuringMode) {
-            float x = (2.0f * (float)xpos) / w - 1.0f;
-            float y = 1.0f - (2.0f * (float)ypos) / h;
-
-            glm::mat4 proj = glm::perspective(glm::radians(45.0f), (float)w / h, CAMERA_NEAR, CAMERA_FAR);
-            glm::mat4 invVP = glm::inverse(proj * renderer->GetView3D());
-            glm::vec4 worldPos = invVP * glm::vec4(x, y, 1.0f, 1.0f);
-            worldPos /= worldPos.w;
-
-            glm::vec3 rayDir = glm::normalize(glm::vec3(worldPos) - cameraPos);
-            float t = -cameraPos.y / rayDir.y;
-            glm::vec3 hitPoint = cameraPos + t * rayDir;
+            glm::vec3 hitPoint = camera.ScreenToGround((float)xpos, (float)ypos, w, h);
 
             if (std::abs(hitPoint.x) <= MAP_HALF_WIDTH && std::abs(hitPoint.z) <= MAP_HALF_DEPTH) {
                 bool deleted = false;
@@ -151,71 +133,52 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
     }
 }
 
-void drawHumanoid(unsigned int vao, glm::vec3 pos, float rotation, Renderer* renderer) {
+void drawHumanoid(const Mesh& cube, glm::vec3 pos, float rotation) {
     glm::mat4 base = glm::translate(glm::mat4(1.0f), pos + glm::vec3(0, 5, 0)); 
     base = glm::rotate(base, glm::radians(rotation), glm::vec3(0, 1, 0));
 
     // TRUP 
     glm::mat4 torsoM = glm::translate(base, glm::vec3(0, 35, 0)); 
     torsoM = glm::scale(torsoM, glm::vec3(20, 30, 12)); 
-    renderer->Draw3DObject(vao, 36, 0, torsoM, glm::vec4(0.0f, 0.2f, 0.5f, 1.0f), false);
+    renderer->Draw3DObject(cube, 0, torsoM, glm::vec4(0.0f, 0.2f, 0.5f, 1.0f), false);
 
     // GLAVA 
     glm::mat4 headM = glm::translate(base, glm::vec3(0, 55, 0)); 
     headM = glm::scale(headM, glm::vec3(12, 12, 12)); 
-    renderer->Draw3DObject(vao, 36, 0, headM, glm::vec4(1.0f, 0.8f, 0.6f, 1.0f), false);
+    renderer->Draw3DObject(cube, 0, headM, glm::vec4(1.0f, 0.8f, 0.6f, 1.0f), false);
 
     // LEVA NOGA 
     glm::mat4 legLM = glm::translate(base, glm::vec3(-5, 10, 0)); 
     legLM = glm::scale(legLM, glm::vec3(7, 20, 7));
-    renderer->Draw3DObject(vao, 36, 0, legLM, glm::vec4(0.1f, 0.1f, 0.1f, 1.0f), false);
+    renderer->Draw3DObject(cube, 0, legLM, glm::vec4(0.1f, 0.1f, 0.1f, 1.0f), false);
 
     // DESNA NOGA 
     glm::mat4 legRM = glm::translate(base, glm::vec3(5, 10, 0)); 
     legRM = glm::scale(legRM, glm::vec3(7, 20, 7));
-    renderer->Draw3DObject(vao, 36, 0, legRM, glm::vec4(0.1f, 0.1f, 0.1f, 1.0f), false);
+    renderer->Draw3DObject(cube, 0, legRM, glm::vec4(0.1f, 0.1f, 0.1f, 1.0f), false);
 
     // LEVA RUKA 
     glm::mat4 armLM = glm::translate(base, glm::vec3(-14, 35, 0)); 
     armLM = glm::scale(armLM, glm::vec3(6, 25, 6));
-    renderer->Draw3DObject(vao, 36, 0, armLM, glm::vec4(0.0f, 0.2f, 0.5f, 1.0f), false);
+    renderer->Draw3DObject(cube, 0, armLM, glm::vec4(0.0f, 0.2f, 0.5f, 1.0f), false);
 
     // DESNA RUKA 
     glm::mat4 armRM = glm::translate(base, glm::vec3(14, 35, 0)); 
     armRM = glm::scale(armRM, glm::vec3(6, 25, 6));
-    renderer->Draw3DObject(vao, 36, 0, armRM, glm::vec4(0.0f, 0.2f, 0.5f, 1.0f), false);
+    renderer->Draw3DObject(cube, 0, armRM, glm::vec4(0.0f, 0.2f, 0.5f, 1.0f), false);
 }
 
-int main() {
-    if (!glfwInit()) return endProgram("GLFW init failed");
-    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
-    const GLFWvidmode* mode = glfwGetVideoMode(monitor);
+// Ucitava resurse i vrti glavnu petlju. Mesh objekti se unistavaju na izlasku iz funkcije,
+// dok OpenGL kontekst jos postoji.
+void runLoop(GLFWwindow* window) {
+    Mesh cube = Mesh::CreateCube();
+    Mesh cylinder = Mesh::CreateCylinder();
+    Mesh sphere = Mesh::CreateSphere();
 
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-
-    GLFWwindow* window = glfwCreateWindow(mode->width, mode->height, "3D Mapa Projekat", monitor, NULL);
-    if (window == NULL) return endProgram("Failed to create window");
-    glfwMakeContextCurrent(window);
-    glfwSwapInterval(1); // VSync: FPS prati monitor, bez trosenja procesora u praznoj petlji
-
-    if (glewInit() != GLEW_OK) return endProgram("GLEW init failed");
-
-    renderer = new Renderer(mode->width, mode->height);
-    glfwSetMouseButtonCallback(window, mouse_button_callback);
-
-    unsigned int cubeVAO, cubeVBO, cylVAO, cylVBO, sphVAO, sphVBO;
-    int cylCount, sphCount;
-    Renderer::CreateCube(cubeVAO, cubeVBO);
-    Renderer::CreateCylinder(cylVAO, cylVBO, cylCount);
-    Renderer::CreateSphere(sphVAO, sphVBO, sphCount);
-
-    texMap = loadImageToTexture("mapa.png");
+    texMap = loadImageToTexture("mapa.png", true);
     texFont = loadImageToTexture("font.png");
     texIconWalk = loadImageToTexture("player_icon.png");
     texIconMeasure = loadImageToTexture("measure_icon.png");
-    texInfo = loadImageToTexture("info.png");
 
     double lastFrame = glfwGetTime();
     while (!glfwWindowShouldClose(window)) {
@@ -245,43 +208,31 @@ int main() {
         glViewport(0, 0, width, height);
 
         // --- KAMERA ---
-        glm::vec3 lookTarget = cameraPos + CAMERA_DIRECTION;
-        renderer->SetView3D(glm::lookAt(cameraPos, lookTarget, glm::vec3(0, 1, 0)));
-        renderer->SetProjection3D(glm::perspective(glm::radians(45.0f), (float)width / height, CAMERA_NEAR, CAMERA_FAR));
+        renderer->SetCamera(camera, (float)width / height);
 
         // --- SVETLO ---
-        unsigned int s3d = renderer->getShader3D();
-        glUseProgram(s3d);
-        glUniform3f(glGetUniformLocation(s3d, "lightPos"), 0.0f, 3000.0f, 500.0f);
-        glUniform3f(glGetUniformLocation(s3d, "lightColor"), 1.0f, 1.0f, 1.0f);
-        glUniform3f(glGetUniformLocation(s3d, "viewPos"), cameraPos.x, cameraPos.y, cameraPos.z);
+        renderer->SetLight(glm::vec3(0.0f, 3000.0f, 500.0f), glm::vec3(1.0f));
 
+        // Svi pinovi se crtaju, ali svetli samo prvih MAX_PIN_LIGHTS
+        std::vector<glm::vec3> pinLights;
         if (isMeasuringMode) {
-            // Svi pinovi se crtaju, ali svetli samo prvih MAX_PIN_LIGHTS
-            int pinCount = std::min((int)pins.size(), MAX_PIN_LIGHTS);
-            for (int i = 0; i < pinCount; i++) {
-                std::string name = "pinLights[" + std::to_string(i) + "]";
-                glUniform3f(glGetUniformLocation(s3d, name.c_str()), pins[i].pos.x, 35.0f, pins[i].pos.z);
-            }
-            glUniform1i(glGetUniformLocation(s3d, "pinCount"), pinCount);
+            for (const Pin& pin : pins) pinLights.push_back(glm::vec3(pin.pos.x, 35.0f, pin.pos.z));
         }
-        else {
-            glUniform1i(glGetUniformLocation(s3d, "pinCount"), 0);
-        }
+        renderer->SetPinLights(pinLights);
 
         // --- CRTANJE ---
         glm::mat4 mMap = glm::translate(glm::mat4(1.0f), glm::vec3(0, -10, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(MAP_WIDTH, 20.0f, MAP_DEPTH));
-        renderer->Draw3DObject(cubeVAO, 36, texMap, mMap, glm::vec4(1.0f), true);
+        renderer->Draw3DObject(cube, texMap, mMap, glm::vec4(1.0f), true);
 
         float measureDist = 0.0f;
 
         if (!isMeasuringMode) {
-            drawHumanoid(cubeVAO, playerPos, playerRotation, renderer);
+            drawHumanoid(cube, playerPos, playerRotation);
         }
         else {
             for (size_t i = 0; i < pins.size(); i++) {
-                renderer->Draw3DObject(cylVAO, cylCount, 0, glm::translate(glm::mat4(1.0f), pins[i].pos + glm::vec3(0, 15, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(5, 40, 5)), glm::vec4(0.7, 0.7, 0.7, 1), false);
-                renderer->Draw3DObject(sphVAO, sphCount, 0, glm::translate(glm::mat4(1.0f), pins[i].pos + glm::vec3(0, 35, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(12, 12, 12)), glm::vec4(1, 0, 0, 1), false);
+                renderer->Draw3DObject(cylinder, 0, glm::translate(glm::mat4(1.0f), pins[i].pos + glm::vec3(0, 15, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(5, 40, 5)), glm::vec4(0.7, 0.7, 0.7, 1), false);
+                renderer->Draw3DObject(sphere, 0, glm::translate(glm::mat4(1.0f), pins[i].pos + glm::vec3(0, 35, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(12, 12, 12)), glm::vec4(1, 0, 0, 1), false);
 
                 if (i > 0) {
                     glm::vec3 p1 = pins[i - 1].pos; glm::vec3 p2 = pins[i].pos;
@@ -289,21 +240,47 @@ int main() {
                     measureDist += d * DISTANCE_SCALE;
                     glm::mat4 mLine = glm::translate(glm::mat4(1.0f), (p1 + p2) * 0.5f + glm::vec3(0, 2, 0));
                     mLine = glm::rotate(mLine, atan2(p2.x - p1.x, p2.z - p1.z), glm::vec3(0, 1, 0));
-                    renderer->Draw3DObject(cubeVAO, 36, 0, mLine * glm::scale(glm::mat4(1.0f), glm::vec3(8, 3, d)), glm::vec4(1, 0, 0, 1), false);
+                    renderer->Draw3DObject(cube, 0, mLine * glm::scale(glm::mat4(1.0f), glm::vec3(8, 3, d)), glm::vec4(1, 0, 0, 1), false);
                 }
             }
         }
 
         glDisable(GL_DEPTH_TEST);
-        renderer->DrawHUDTexture(isMeasuringMode ? texIconMeasure : texIconWalk, width - 100, 20, 80, 80);
+        renderer->DrawHUDTexture(isMeasuringMode ? texIconMeasure : texIconWalk, width - 100.0f, 20.0f, 80.0f, 80.0f);
         renderer->DrawHUDNumber(texFont, (int)(isMeasuringMode ? measureDist : totalDistance), 20, 20, 40);
-        renderer->DrawHUDTexture(texInfo, 20, height - 100, 320, 80, glm::vec4(1, 1, 1, 0.6f));
         glEnable(GL_DEPTH_TEST);
 
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
 
+    const unsigned int textures[] = { texMap, texFont, texIconWalk, texIconMeasure };
+    glDeleteTextures(4, textures);
+}
+
+int main() {
+    if (!glfwInit()) return endProgram("GLFW init failed");
+    GLFWmonitor* monitor = glfwGetPrimaryMonitor();
+    const GLFWvidmode* mode = glfwGetVideoMode(monitor);
+
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+
+    GLFWwindow* window = glfwCreateWindow(mode->width, mode->height, "3D Mapa Projekat", monitor, NULL);
+    if (window == NULL) return endProgram("Failed to create window");
+    glfwMakeContextCurrent(window);
+    glfwSwapInterval(1); // VSync: FPS prati monitor, bez trosenja procesora u praznoj petlji
+
+    if (glewInit() != GLEW_OK) return endProgram("GLEW init failed");
+
+    renderer = std::make_unique<Renderer>(mode->width, mode->height);
+    glfwSetMouseButtonCallback(window, mouse_button_callback);
+
+    runLoop(window);
+
+    // OpenGL resursi moraju da se oslobode pre gasenja konteksta
+    renderer.reset();
     glfwTerminate();
     return 0;
 }
