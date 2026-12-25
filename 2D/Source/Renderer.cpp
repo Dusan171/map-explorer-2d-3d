@@ -60,7 +60,7 @@ void Renderer::DrawTexture(unsigned int textureID, float x, float y, float width
     glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "model"), 1, GL_FALSE, &model[0][0]);
     glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "projection"), 1, GL_FALSE, &projection[0][0]);
 
-    glUniform1i(glGetUniformLocation(shaderProgram, "useTexture"), true);
+    glUniform1i(glGetUniformLocation(shaderProgram, "useTexture"), textureID != 0); // 0 = bez teksture, samo boja
     glUniform4f(glGetUniformLocation(shaderProgram, "uColor"), color.r, color.g, color.b, color.a);
 
     glActiveTexture(GL_TEXTURE0);

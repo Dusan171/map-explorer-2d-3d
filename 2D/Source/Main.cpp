@@ -5,10 +5,14 @@
 #include "../Header/Renderer.h"
 #include "../Header/Util.h"
 
+#include <cmath>
 #include <iostream>
 #include <vector>
 
 // KONSTANTE
+const float MAP_WIDTH = 2000.0f;   // Dimenzije mape u pikselima slike mapa.png
+const float MAP_HEIGHT = 1000.0f;
+const float MAP_PIXELS_PER_UNIT = 3.0f; // Zajednicka razmera za hodanje i merenje
 const float MAP_SCALE_WALK = 3.0f;
 const float PIN_SIZE = 50.0f;
 const float ICON_SIZE = 64.0f;
@@ -40,7 +44,7 @@ float deltaTime = 0.0f;
 float lastFrame = 0.0f;
 
 // INPUT LOGIKA 
-void processInput(GLFWwindow* window, int mapWidth, int mapHeight, int screenWidth, int screenHeight) {
+void processInput(GLFWwindow* window, float mapWidth, float mapHeight) {
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
         glfwSetWindowShouldClose(window, true);
 
@@ -61,14 +65,22 @@ void processInput(GLFWwindow* window, int mapWidth, int mapHeight, int screenWid
         float oldX = mapOffsetX;
         float oldY = mapOffsetY;
 
-        if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) mapOffsetY -= velocity;
-        if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) mapOffsetY += velocity;
-        if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) mapOffsetX -= velocity;
-        if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) mapOffsetX += velocity;
+        glm::vec2 direction(0.0f);
+        if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) direction.y -= 1.0f;
+        if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) direction.y += 1.0f;
+        if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) direction.x -= 1.0f;
+        if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) direction.x += 1.0f;
+
+        // Normalizacija: dijagonalno kretanje je iste brzine kao pravo
+        if (glm::length(direction) > 0.0f) direction = glm::normalize(direction);
+
+        // Igrac ne moze da izadje van mape
+        mapOffsetX = glm::clamp(mapOffsetX + direction.x * velocity, 0.0f, mapWidth);
+        mapOffsetY = glm::clamp(mapOffsetY + direction.y * velocity, 0.0f, mapHeight);
 
         float dx = mapOffsetX - oldX;
         float dy = mapOffsetY - oldY;
-        totalDistanceWalked += sqrt(dx * dx + dy * dy) / MAP_SCALE_WALK;
+        totalDistanceWalked += std::sqrt(dx * dx + dy * dy) / MAP_PIXELS_PER_UNIT;
     }
 }
 
@@ -104,12 +116,16 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
         }
         if (!deleted) measurePoints.push_back({ (float)xpos, (float)ypos });
 
+        // Pikseli ekrana se prevode u piksele mape, da rezultat ne zavisi od rezolucije
+        float screenToMapX = MAP_WIDTH / screenWidth;
+        float screenToMapY = MAP_HEIGHT / screenHeight;
+
         totalDistanceMeasured = 0.0f;
         if (measurePoints.size() > 1) {
             for (size_t i = 0; i < measurePoints.size() - 1; i++) {
-                float dx = measurePoints[i + 1].x - measurePoints[i].x;
-                float dy = measurePoints[i + 1].y - measurePoints[i].y;
-                totalDistanceMeasured += sqrt(dx * dx + dy * dy);
+                float dx = (measurePoints[i + 1].x - measurePoints[i].x) * screenToMapX;
+                float dy = (measurePoints[i + 1].y - measurePoints[i].y) * screenToMapY;
+                totalDistanceMeasured += std::sqrt(dx * dx + dy * dy) / MAP_PIXELS_PER_UNIT;
             }
         }
     }
@@ -157,7 +173,7 @@ int main()
         if (deltaTime < 1.0f / 75.0f) continue;
         lastFrame = currentFrame;
 
-        processInput(window, 2000, 1000, mode->width, mode->height);
+        processInput(window, MAP_WIDTH, MAP_HEIGHT);
 
         glClearColor(0.2f, 0.3f, 0.3f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
@@ -168,7 +184,7 @@ int main()
             float drawMapX = centerX - mapOffsetX * MAP_SCALE_WALK;
             float drawMapY = centerY - mapOffsetY * MAP_SCALE_WALK;
 
-            renderer->DrawTexture(mapTexture, drawMapX, drawMapY, 2000 * MAP_SCALE_WALK, 1000 * MAP_SCALE_WALK);
+            renderer->DrawTexture(mapTexture, drawMapX, drawMapY, MAP_WIDTH * MAP_SCALE_WALK, MAP_HEIGHT * MAP_SCALE_WALK);
             renderer->DrawTexture(pinTexture, centerX - PIN_SIZE / 2, centerY - PIN_SIZE, PIN_SIZE, PIN_SIZE);
             renderer->DrawTexture(playerIconTexture, mode->width - 100, 20, ICON_SIZE, ICON_SIZE);
             renderer->DrawNumber(fontTexture, (int)totalDistanceWalked, 20, 20, 40);
