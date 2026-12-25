@@ -4,5 +4,5 @@
 #include <string>
 int endProgram(std::string message);
 unsigned int createShader(const char* vsSource, const char* fsSource);
-unsigned loadImageToTexture(const char* filePath);
+unsigned loadImageToTexture(const char* filePath, bool useMipmaps = false);
 GLFWcursor* loadImageToCursor(const char* filePath);

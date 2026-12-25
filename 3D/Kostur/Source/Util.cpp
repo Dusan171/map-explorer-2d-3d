@@ -97,7 +97,7 @@ unsigned int createShader(const char* vsSource, const char* fsSource)
     return program;
 }
 
-unsigned loadImageToTexture(const char* filePath) {
+unsigned loadImageToTexture(const char* filePath, bool useMipmaps) {
     int TextureWidth;
     int TextureHeight;
     int TextureChannels;
@@ -130,6 +130,18 @@ unsigned loadImageToTexture(const char* filePath) {
 
 
         glTexImage2D(GL_TEXTURE_2D, 0, InternalFormat, TextureWidth, TextureHeight, 0, InternalFormat, GL_UNSIGNED_BYTE, ImageData);
+        if (useMipmaps) {
+            // Umanjene verzije teksture, da udaljeni delovi ne trepere
+            glGenerateMipmap(GL_TEXTURE_2D);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+
+            // Anizotropno filtriranje cuva ostrinu kada se tekstura gleda pod uglom
+            if (GLEW_EXT_texture_filter_anisotropic) {
+                float maxAnisotropy = 1.0f;
+                glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAnisotropy);
+                glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, maxAnisotropy < 8.0f ? maxAnisotropy : 8.0f);
+            }
+        }
         glBindTexture(GL_TEXTURE_2D, 0);
         // oslobadjanje memorije zauzete sa stbi_load posto vise nije potrebna
         stbi_image_free(ImageData);
